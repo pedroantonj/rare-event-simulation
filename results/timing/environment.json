@@ -1,0 +1,13 @@
+{
+  "cpu": "Apple M1",
+  "logical_cores": "8",
+  "performance_cores": "4",
+  "ram_bytes": "17179869184",
+  "system": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "python": "3.14.6",
+  "numpy": "2.6.0",
+  "scipy": "1.18.1",
+  "threading": "one process, BLAS threads = 1 (environment variables)",
+  "warmup_runs": 3,
+  "repeats": 30
+}

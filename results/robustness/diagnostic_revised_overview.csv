@@ -1,0 +1,7 @@
+set,N,failing_strangles,detection_strangles,other_failing,detection_other,healthy,false_alarm,worst_false_alarm
+development,1000,1,1,4,0.1525,8,0,0
+development,10000,1,1,4,0.002,8,0,0
+development,100000,1,1,2,0.254,10,0,0
+held-out,1000,2,0.997,0,nan,9,0,0
+held-out,10000,3,0.9813333333,0,nan,8,0,0
+held-out,100000,3,0.9693333333,0,nan,8,0,0

@@ -1,0 +1,7 @@
+rule,passes,configurations,coverage_ge_93,coverage_lt_93
+hits>=1000,1,28,23,5
+hits>=1000,0,11,4,7
+payoff ESS>=1e4,1,0,0,0
+payoff ESS>=1e4,0,39,27,12
+weight ESS>=1e4,1,17,9,8
+weight ESS>=1e4,0,22,18,4
