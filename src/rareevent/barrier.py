@@ -70,7 +70,7 @@ def down_and_in_drift(model, strike, barrier, n_steps):
 
 
 def down_and_in_adaptive_samples(model, strike, barrier, n_steps, n, rng,
-                                 chunk=100_000):
+                                 chunk=100_000, log_weights=None):
     """Drift that switches once the path has touched the barrier.
 
     Before that: the downward slope of the two-slope drift. Afterwards: the
@@ -112,4 +112,6 @@ def down_and_in_adaptive_samples(model, strike, barrier, n_steps, n, rng,
             hit |= first
         payoff = np.maximum(barrier * np.exp(dist) - strike, 0.0)
         out[start:start + size] = payoff * hit * np.exp(log_weight)
+        if log_weights is not None:
+            log_weights[start:start + size] = log_weight
     return np.exp(-model.r * model.T) * out
