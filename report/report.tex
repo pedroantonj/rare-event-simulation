@@ -1,8 +1,14 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[margin=2.5cm]{geometry}
-\usepackage{amsmath,amssymb,amsthm,graphicx,booktabs,float}
+\usepackage{amsmath,amssymb,amsthm,graphicx,booktabs,float,pdflscape,caption}
+\newtheorem{proposition}{Proposition}
 \newcommand{\E}{\mathbb E}
 \newcommand{\Var}{\operatorname{Var}}
+\newcommand{\fig}[2][\textwidth]{\includegraphics[width=#1]{../figures/#2}}
+\newsavebox{\tbox}
+\newcommand{\tab}[1]{\sbox{\tbox}{\input{tables/#1}}%
+  \ifdim\wd\tbox>\textwidth\resizebox{\textwidth}{!}{\usebox{\tbox}}%
+  \else\usebox{\tbox}\fi}
 \title{Rare-event simulation via change of measure}
 \author{Pedro Antón Pérez Jalda}
 \date{January 2027}
@@ -10,311 +16,373 @@
 \maketitle
 
 \begin{abstract}
-We study how much importance sampling, with a drift chosen by large deviations,
-improves the Monte Carlo pricing of far out-of-the-money options under
-Black--Scholes, and when it fails. For European and arithmetic Asian calls the
-gain grows from about one order of magnitude at the money to four or five far
-out of the money. The method fails, sometimes silently, when the drift does not
-reach every region that contributes to the price: a two-sided payoff, or a
-barrier whose hitting time is random.
+We study how much importance sampling (IS), with a drift chosen by large
+deviations, improves Monte Carlo pricing of out-of-the-money (OTM) options, and
+when it fails. For European and arithmetic Asian calls under Black--Scholes the
+gain in variance $\times$ time over plain Monte Carlo is about $8$ at the money
+and reaches $10^3$--$10^5$ far out of the money. The method fails when the
+sampling measure misses a region that matters: a one-drift estimator of a
+strangle has $0\%$ coverage while its variance, hit count and tail diagnostics
+look healthy, and IS combined with a control variate can fail the same way. We
+prove that no diagnostic computed from the sample alone can detect this, and
+test an independent-probe diagnostic that detects the failing strangles but not
+failures caused by heavy weights. For Heston, variance reduction exposes an
+Euler discretisation bias that destroys coverage of the continuous-time price.
 \end{abstract}
 
-\section{Setting}
+\section{Setting and definitions}
 Under the risk-neutral measure $Q$,
-$S_t=S_0\exp\{(r-\sigma^2/2)t+\sigma W_t\}$, with $S_0=100$, $r=0.05$,
-$\sigma=0.2$, $T=1$. These values were fixed before running any experiment. For
-a discounted payoff $X\ge0$ with price $C=\E X$, the sample mean of $N$ copies
-has relative standard error $\rho/\sqrt N$, where
-$\rho=\sqrt{\Var X}/C$ is the quantity we track. All intervals are normal 95\%
-intervals; coverage is measured by repeating the estimation and counting how
-often the interval contains the true price (Wilson interval for the
-proportion).
+$S_t=S_0\exp\{(r-\sigma^2/2)t+\sigma W_t\}$. Unless stated otherwise
+$S_0=100$, $r=0.05$, $\sigma=0.2$, $T=1$; path-dependent payoffs use $m=50$
+dates. For a discounted payoff $X\ge0$ with price $C=\E X$ we track
+$\rho=\sqrt{\Var X}/C$, the relative standard error of one sample.
+
+\paragraph{Change of measure.} Sampling $Z\sim N(\theta,I)$ instead of $N(0,I)$,
+with likelihood ratio $L(z)=\exp(-\theta\cdot z+|\theta|^2/2)$, the estimator is
+the mean of $X(Z)L(Z)$. It is unbiased because the sampling density is positive
+everywhere. For mixtures, $L$ is $\varphi$ divided by the mixture density.
+Control coefficients are fitted on independent pilots, so they add no bias.
+
+\paragraph{Efficiency.} The \emph{gain} of a method is
+$(\text{variance}\times\text{seconds per path})$ of plain Monte Carlo divided by
+that of the method. \emph{Variance reduction} refers to the variance ratio alone.
+
+\paragraph{Diagnostics.} A \emph{hit} is a non-zero weighted payoff. With
+weights $w_i$ and payoffs $f_i$,
+\[
+\mathrm{ESS}_w=\frac{(\sum w_i)^2}{\sum w_i^2},\qquad
+\mathrm{ESS}_{wf}=\frac{(\sum |w_if_i|)^2}{\sum (w_if_i)^2}.
+\]
+$\mathrm{ESS}_w$ describes how well the sampling law can estimate expectations of
+\emph{arbitrary} functions under $Q$; for a mean shift it is about
+$Ne^{-|\theta|^2}$, tiny for a good rare-event sampler.
+$\mathrm{ESS}_{wf}$ describes the quantity actually estimated, and is about
+$N/(1+\rho^2)$. For control variates it refers to the weighted payoff before the
+adjustment.
+
+\paragraph{Reporting rule.} Fewer than $100$ hits: unreliable (U); $100$--$999$:
+exploratory (E); at least $1000$: standard (S). These classes are necessary
+screens, not guarantees (Section~\ref{sec:rel}).
 
 \section{Plain Monte Carlo}
-Write $s=\sigma\sqrt T$, $Z\sim N(0,1)$,
-$d_2=[\log(S_0/K)+(r-\sigma^2/2)T]/s$ and $d_1=d_2+s$. For the European call,
+With $s=\sigma\sqrt T$, $d_2=[\log(S_0/K)+(r-\sigma^2/2)T]/s$, $d_1=d_2+s$,
 \[
-\E X^2=S_0^2e^{\sigma^2T}\Phi(d_1+s)-2Ke^{-rT}S_0\Phi(d_1)
-  +K^2e^{-2rT}\Phi(d_2).
+\E X^2=S_0^2e^{\sigma^2T}\Phi(d_1+s)-2Ke^{-rT}S_0\Phi(d_1)+K^2e^{-2rT}\Phi(d_2)
 \]
-Setting $a=-d_2$, substituting $Z=a+y$ and applying Laplace's method gives
-\[
-\rho\sim\sqrt{2a/\varphi(a)}\qquad(K\to\infty),
-\]
-so the number of paths needed for a given relative accuracy grows like
-$a\,e^{a^2/2}$, faster than any power of $K$.
+for the European call. With $a=-d_2$, a formal Laplace expansion gives
+$\rho\sim\sqrt{2a/\varphi(a)}$ as $K\to\infty$: the cost of a given relative
+accuracy grows like $a\,e^{a^2/2}$. Far from the money the normal confidence
+interval also fails; with $N=10^4$ its coverage is $79\%$ at $K=200$ and $5\%$
+at $K=250$ (Table~\ref{tab:cov}).
 
-\begin{table}[H]
-\centering
-\begin{tabular}{rrrr}
-\toprule
-$K$ & $\rho$ & paths for $\pm1\%$ & coverage at $N=10^4$\\
-\midrule
-100 & 1.41 & $7.6\times10^4$ & 95.2\%\\
-160 & 11.8 & $5.3\times10^6$ & 94.0\%\\
-200 & 65.9 & $1.7\times10^8$ & 79.7\%\\
-250 & 654 & $1.6\times10^{10}$ & 4.4\%\\
-\bottomrule
-\end{tabular}
-\caption{Plain Monte Carlo, European call.}
-\end{table}
+\section{Constant drift}
+By Girsanov's theorem the shift is the drift $\theta/\sqrt T$ of $W$. The second
+moment $M(\theta)=e^{\theta^2}\E[X(Z-\theta)^2]$ is available in closed form and
+strictly convex. We take the mode of $X\varphi$,
+$\theta_{LD}=\arg\max\{\log(S_T(z)-K)-z^2/2\}$ \cite[eq.~(4.90)]{g}. Since
+$M\ge C^2$, and $\log(S_T(z)-K)$ is concave, a formal Laplace calculation shows
+that $M(\theta_{LD})$ and $C^2$ have the same exponential order, and more
+precisely $M(\theta_{LD})/C^2\sim\sqrt{2\pi}\,a/4$. This is an asymptotic
+calculation checked numerically, not a theorem proved here. The relative error
+is therefore not bounded: it grows like $\sqrt a$.
 
-The second failure is as important as the cost. Far from the money the normal
-approximation behind the interval breaks down: with no non-zero payoff the
-estimate is $0$ with interval $[0,0]$. The estimator is still unbiased, but
-nothing in the output of a single run says that it is wrong.
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{../figures/phase1_plain_mc.png}
-\caption{Relative error (left) and coverage (right) of plain Monte Carlo.}
-\end{figure}
-
-\section{Change of measure with a constant drift}
-For $h\in\mathbb R$ let $dQ_h/dQ=\exp(hW_T-h^2T/2)$. By Girsanov's theorem
-$W_t-ht$ is a $Q_h$-Brownian motion. With $\theta=h\sqrt T$ this means sampling
-$Z\sim N(\theta,1)$ and averaging $X(Z)L(Z)$, where
-$L(z)=e^{-\theta z+\theta^2/2}$ is the ratio of the two Gaussian densities.
-Unbiasedness is immediate, and the second moment is
-\[
-M(\theta)=\E\big[X(Z)^2e^{-\theta Z+\theta^2/2}\big]
-         =e^{\theta^2}\,\E\big[X(Z-\theta)^2\big],
-\]
-which is available in closed form and strictly convex in $\theta$.
-
-A density proportional to $X(z)\varphi(z)$ would give zero variance, but its
-normalising constant is the unknown price. We imitate it by placing the mean of
-the sampling Gaussian at its mode,
-$\theta_{LD}=\arg\max\{\log(S_T(z)-K)-z^2/2\}$. Since $M(\theta)\ge C^2$ for
-every $\theta$, and the Laplace exponent of $M(\theta_{LD})$ equals that of
-$C^2$ by concavity of $\log(S_T(z)-K)$, this drift is optimal on the
-exponential scale. More precisely,
-\[
-M(\theta_{LD})/C^2\sim\sqrt{2\pi}\,a/4,
-\]
-so the estimator is logarithmically efficient, but its relative error is not
-bounded: it grows like $\sqrt a$.
-
-Numerically $\theta_{LD}$ is close to the minimiser of $M$, and $\rho$ stays
-between $0.48$ and $1.47$ for $100\le K\le250$ (against $1.4$ to $654$), with
-nominal coverage. Choosing the drift matters: at $K=200$, doubling
-$\theta_{LD}$ keeps the estimator unbiased but gives $\rho=37$ and $86\%$
-coverage. Note also that $\Var L=e^{\theta^2}-1\approx4\times10^5$ at $K=200$.
-This does no harm, because the large weights sit where the payoff vanishes; on
-$\{X>0\}$ the weights are small and smooth.
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{../figures/phase2_constant_drift.png}
-\caption{Relative error per sample (left) and effect of the drift (right).}
-\end{figure}
+\begin{figure}[H]\centering\fig{phase2_constant_drift.png}
+\caption{Relative error per sample, and the effect of the drift at $K=200$.
+Overshooting keeps unbiasedness but destroys the gain.}\end{figure}
 
 \section{Time-dependent drift}
-Let $F\ge0$ be a path functional, $G=\log F$, and $h$ an element of the
-Cameron--Martin space. By Schilder's theorem and Varadhan's lemma, the
-small-noise exponent of the second moment under the drift $\dot h$ is
-\[
-\sup_x\Big\{2G(x)+\tfrac12\int_0^T(\dot x-\dot h)^2dt
-      -\int_0^T\dot x^2dt\Big\}.
-\]
-Following Guasoni and Robertson \cite{gr}, take
-$\hat x=\arg\max\{G(x)-\frac12\int\dot x^2\}$. If the supremum above, evaluated
-at $h=\hat x$, equals $2G(\hat x)-\int\dot{\hat x}^2$, then $\hat x$ is
-asymptotically optimal. The theorem assumes that $F$ is continuous, that $G$ has
-subquadratic growth in $\sup|x|$ and that $\dot h$ has finite variation.%
-\footnote{These hypotheses are quoted from memory and must be checked against
-the paper.} For a European call $\hat x$ is linear: the optimal drift is
-constant.
+By Schilder's theorem and Varadhan's lemma, the small-noise exponent of the
+second moment under drift $\dot h$ is
+$\sup_x\{2G(x)+\frac12\int(\dot x-\dot h)^2-\int\dot x^2\}$, with $G$ the
+log-payoff. Guasoni and Robertson \cite{gr} take
+$\hat x=\arg\max\{G(x)-\frac12\int\dot x^2\}$ and verify that the supremum at
+$h=\hat x$ equals $2G(\hat x)-\int\dot{\hat x}^2$. The version of Varadhan's
+lemma attributed to them requires a continuous functional with values in
+$\mathbb R\cup\{-\infty\}$ and a moment condition; we have not been able to
+check the hypotheses of their optimality theorem against the article itself.
 
-For the arithmetic Asian call with $m=50$ monitoring dates and
-$A=\frac1m\sum_jS_j$, the drift on the normal increments solves
-\[
-\theta_i=\frac{\sigma\sqrt{\Delta t}}{m\,(A-K)}\sum_{j\ge i}S_j .
-\]
-It decreases in time, because an early increment moves more of the average than
-a late one. Fixing $y=A-K$, the equations can be solved forwards, which reduces
-the problem in $\mathbb R^{50}$ to one scalar equation
-\cite{ghs}. The likelihood ratio $\exp(-\theta\cdot Z+|\theta|^2/2)$ is exact in
-discrete time.
+For the Asian call with average $A$, the drift on the increments solves
+$\theta_i=\sigma\sqrt{\Delta t}\sum_{j\ge i}S_j/(m(A-K))$, which can be solved
+forwards from $y=A-K$ \cite[eq.~(4.91)]{g}, \cite{ghs}. Here $G$ is not concave.
+For the $50$-date discrete problem a scan of the roots of the corresponding
+scalar equation finds a single stationary point of the verification functional,
+equal to $\hat x$, for $100\le K\le160$. This is numerical evidence for the
+discrete problem, not a proof of optimality.
 
-Here $G$ is \emph{not} concave, so the optimality condition is not automatic.
-We check it numerically: every stationary point of the function in the supremum
-solves a similar scalar equation, and scanning its roots gives a single one,
-equal to $\hat x$, for $100\le K\le160$. This is evidence, not a proof.
+\begin{figure}[H]\centering\fig{phase3_time_dependent_drift.png}
+\caption{Candidate drifts and relative error for the Asian call.}\end{figure}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{../figures/phase3_time_dependent_drift.png}
-\caption{Candidate drifts (left) and relative error (right), Asian call.}
-\end{figure}
-
-\begin{table}[H]
-\centering
-\begin{tabular}{rrrr}
-\toprule
-$K$ & plain & best constant drift & time-dependent drift\\
-\midrule
-100 & 1.39 & 0.77 (95\%) & 0.49 (96\%)\\
-140 & 21.3 & 4.76 (94\%) & 1.11 (95\%)\\
-160 & 197$^*$ & 10.0 (88\%) & 1.34 (96\%)\\
-\bottomrule
-\end{tabular}
-\caption{$\rho$ (and coverage) for the Asian call. $^*$Seven non-zero samples:
-unreliable.}
-\end{table}
-
-\section{Controls, barriers and a two-sided payoff}
+\section{Controls, barriers and two-sided payoffs}
 \subsection{Geometric control variate}
-The geometric average is lognormal, with
-$\log G\sim N(\mu,v)$, $\mu=\log S_0+(r-\sigma^2/2)\Delta t(m+1)/2$ and
-$v=\sigma^2\Delta t(m+1)(2m+1)/(6m)$, so the call on it has a closed form. Used
-as a control, it multiplies the variance by $1-\mathrm{corr}^2$. At $K=100$ it
-gives $\rho=0.038$, far better than importance sampling alone. The correlation
-degrades out of the money, importance sampling overtakes it near $K=130$, and
-the combination of both is the best at every strike.
+The geometric average is lognormal, so a call on it has a closed form. As a
+control for the arithmetic Asian it is excellent near the money and loses its
+correlation far out of the money, where IS takes over; the combination is the
+best Asian method throughout the tested range.
 
-\subsection{Down-and-in call}
-The barrier is $B=80$. Between grid dates $\log S$ is a Brownian bridge, so a
-step with both ends above $B$ touches it with probability
-$p_i=\exp\{-2\log(S_i/B)\log(S_{i+1}/B)/(\sigma^2\Delta t)\}$. Weighting the
-payoff by $1-\prod(1-p_i)$ is unbiased for continuous monitoring. Looking only
-at the grid prices a different, cheaper contract. At $K=110$ the difference is
-$68\%$ of the price with $m=12$ and still $25\%$ with $m=200$; its theoretical
-order is $m^{-1/2}$, and the continuity correction of \cite{bgk} agrees with
-all simulated values within their intervals.
+\subsection{Down-and-in call ($B=80$)}
+Weighting each path by the Brownian-bridge probability
+$1-\prod(1-p_i)$, $p_i=\exp\{-2\log(S_i/B)\log(S_{i+1}/B)/(\sigma^2\Delta t)\}$,
+is unbiased for continuous monitoring. Discrete monitoring prices a different,
+cheaper contract; the gap is of order $m^{-1/2}$ and the correction of Broadie,
+Glasserman and Kou \cite{bgk}, a barrier shift by
+$\exp(-0.5826\,\sigma\sqrt{\Delta t})$, matched all our discrete prices within
+their intervals. A consequence for diagnostics: a bridge-weighted path counts as
+a hit even if its crossing probability is negligible, so hit counts overstate
+the information (plain MC at $K=100$: $5.6\times10^5$ hits but
+$\mathrm{ESS}_{wf}\approx8000$ out of $10^6$).
 
-The most likely way to a positive payoff goes down to $B$ and then up. We tried
-three drifts:
-\begin{enumerate}
-\item switching slope at the optimal time $\tau$: coverage $77$--$89\%$, worse
-than a constant drift, because paths that hit at other times receive huge
-weights;
-\item switching at the first grid date below $B$: paths touching between dates
-keep being pushed down, and a region carrying most of the price can go
-unsampled while the sample $\rho$ looks small;
-\item switching at the first touch, sampled from $p_i$: the drift is adapted,
-so the estimator remains unbiased; $\rho$ lies between $1.2$ and $2.2$ and
-coverage is nominal.
-\end{enumerate}
-Variants 2 and 3 were designed after seeing variant 1 fail. The payoff is
-discontinuous and we claim no optimality for any of them.
+Three constructions must be distinguished.
+\emph{(i) Large-deviations-inspired drifts:} a deterministic two-slope drift
+(down to $B$, then up), and an adaptive version that switches when the path
+first touches $B$, the touch being sampled from $p_i$.
+\emph{(ii) A variance-minimising drift} within a given family was not computed.
+\emph{(iii) A globally optimal change of measure:} in continuous time the
+adapted drift $\sigma S\,\partial_S\log u$, with $u$ the price as a function of
+state, gives zero variance, but it requires $u$; we neither use it nor claim
+that our drifts approximate it in any proved sense. The two-slope drift
+under-covers ($81\%$ at $K=130$, $N=10^4$) because paths that touch at other
+times receive very large weights. The adaptive drift has nominal coverage in all
+tests. \emph{Open question:} is the adaptive drift logarithmically efficient in
+the small-noise limit? The payoff is discontinuous, so the argument of
+Section~4 does not apply.
 
-\subsection{Where a single drift fails: the strangle}
-For a put struck at $55$ plus a call struck at $180$, the put is $7\%$ of the
-price. A drift towards the call side essentially never samples the put side.
-The estimate settles on the wrong value with a narrow interval: \emph{coverage
-is $0$ out of $1000$}. The sample value of $\rho$ is $1.1$; the true one, by
-quadrature, is $2.6\times10^4$. An equal-weight mixture of one drift for each
-side restores $\rho=1.7$ and $95\%$ coverage.
+\subsection{The strangle}
+For a put struck at $55$ plus a call at $180$ the put is $7.4\%$ of the price.
+Under the drift towards the call, a path lands on the put side with probability
+$q=1.9\times10^{-10}$. Coverage is $0.400$ at $N=10^3$ and $0$ from $N=10^4$ to
+$10^6$: more samples \emph{narrow the interval around the wrong value}. One
+expected put hit needs $N\approx1/q\approx5\times10^9$. The true $\rho$ under
+this drift is $2.6\times10^4$, the sample value $1.1$. A mixture of one drift per
+side restores coverage.
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{../figures/phase4_asian_barrier.png}
-\caption{Asian call, down-and-in call and discrete monitoring bias.}
+\section{Sample size and reliability}\label{sec:rel}
+Each configuration was run with $N=10^3,\dots,10^6$ and $50$ independent seeds.
+Gain intervals are percentile bootstrap intervals (2000 draws), resampling the
+seeds of the method and of plain MC separately.
+
+\begin{figure}[H]\centering\fig{v_efficiency_vs_N.png}\\[4pt]
+\fig{v_coverage_vs_N.png}
+\caption{Efficiency gain and coverage against $N$. The one-drift strangle has a
+stable and large apparent gain, and no coverage.}\end{figure}
+\begin{figure}[H]\centering\fig{v_stability.png}\\[4pt]\fig{v_hits_vs_N.png}\\[4pt]
+\fig{v_ess_vs_N.png}
+\caption{Estimates over seeds, hits, and the two effective sample sizes.}\end{figure}
+
+With the preset rule ``relative RMS error over seeds at most $10\%$'', IS
+estimators of the European, Asian and adaptive barrier cases are stable from
+$N=10^3$, plain MC and the $S_T$ control at $K=200$ only at $10^6$, and plain MC
+and the control for the Asian call at $K=160$ not even there. The one-drift
+strangle also passes this rule, since its bias ($7\%$) is below the threshold:
+\emph{stability is not correctness}.
+
+\paragraph{Thresholds.} Table~\ref{tab:thr} compares screens with measured
+coverage at $N=10^4$. The hit rule is neither sufficient nor necessary.
+$\mathrm{ESS}_{wf}\ge10^4$ cannot be met when $N=10^4$ and would reject every
+estimator; an absolute threshold is not meaningful. $\mathrm{ESS}_w\ge10^4$ is
+passed only by unweighted sampling, including the failing plain estimators. We
+therefore reject $\mathrm{ESS}\ge10^4$ as a rule.
+
+\begin{table}[H]\centering\tab{thresholds.tex}
+\caption{Screens against measured coverage (39 configurations).}
+\label{tab:thr}\end{table}
+
+\paragraph{Weight tails.} Under a Gaussian shift the weights are lognormal: all
+their moments are finite. A Hill fit to the largest $10\%$ then returns about
+$2.11/|\theta|$ in one dimension, below $2$ (``infinite variance'') for every
+good far-OTM sampler. The values are stable across seeds and depend on the
+threshold (Table~\ref{tab:tails}): they measure the drift, not a tail index.
+Pareto $k$ of the contributions $wf$ does not flag the strangle either.
+
+\begin{table}[H]\centering\tab{tails.tex}
+\caption{Tail diagnostics at $N=10^6$ (median over 50 seeds).}
+\label{tab:tails}\end{table}
+
+\paragraph{Coverage.} With $5000$ repetitions, $25$ of $39$ configurations are
+consistent with $95\%$ (Wilson interval contains it) and $14$ are not. Among the
+latter, IS with the geometric control for the Asian call at $K=100$ is only
+marginally low ($94.3\%$). The others are plain MC or controls with few hits,
+the constant and two-slope barrier drifts, and the plain and one-drift strangle.
+The full table is in the appendix. For the Asian call the reference price is
+simulated; moving it by two standard errors changes coverage by at most $0.4$
+percentage points.
+
+\section{Efficiency}
+Times are medians of $30$ single-threaded runs after warm-up on an Apple M1
+(8 cores, 16\,GB, Python 3.14.6, NumPy 2.6.0, SciPy 1.18.1). Drift optimisation
+is excluded (at most about $4$\,ms). Each method used
+$N\in\{10^6,4\cdot10^6,2\cdot10^7\}$, the smallest expected to give $1000$ hits.
+
+\begin{landscape}
+\begin{table}[H]\centering\scriptsize\input{tables/efficiency_main.tex}
+\caption{Headline cases. Minimum hits for class S: 1000. A: plain variance from
+the closed form. Gains in parentheses are not used as evidence.
+$\dagger$: coverage at $N=10^4$ was below $93\%$ (for plain rows this concerns
+small $N$ only). ``rate'' is hits$/N$; ``variance'' is per path.}
+\end{table}
+\end{landscape}
+
+Changes from the previous version of this report: the Asian gains at $K=160$
+were computed against a baseline with $27$ hits. With a $2\cdot10^7$-path
+baseline IS gives $9.7\times10^3$ (not $1.6\times10^4$) and IS with control
+$2.1\times10^4$ (not $3.5\times10^4$); the control alone gives $0.9$, not
+$0.016$. The apparent gain of the $S_T$ control at $K=250$ (previously $21$)
+also disappears ($0.8$, unreliable).
+
+\section{Robustness}
+The grid is $\sigma\in\{0.1,0.2,0.4\}$, $T\in\{0.25,1,2\}$,
+$K/S_0\in\{0.8,1,1.2,1.6,2\}$, with $N=10^4$ and $5000$ repetitions per cell.
+A gain is counted as reliable if baseline and method have $1000$ hits (or an
+analytic baseline) and measured coverage does not fall below $93\%$. The
+coverage clause was added after the failure described below.
+
+\begin{table}[H]\centering\tab{robustness.tex}
+\caption{Grid summary over reliable cells. The enormous maxima are relative to
+an analytic plain-MC variance that no simulation could attain.}\end{table}
+\begin{figure}[H]\centering\fig{v_heat_gain_european.png}\\
+\fig{v_heat_coverage_european.png}
+\caption{European call: gain and coverage.}\end{figure}
+
+IS alone never under-covers on the grid. For the European call IS with control
+is the best method in $20$ of $45$ cells, IS in $17$, and the control alone in
+$8$, all of them in the money ($K/S_0=0.8$). For the Asian call IS with control
+wins all $21$ cells with a reliable comparison.
+
+\paragraph{A second silent failure.} IS with the $S_T$ control has coverage
+between $0$ and $56\%$ in four extreme European cells. The known control mean
+$\E[e^{-rT}S_T]=S_0$ comes from the bulk of the distribution, which the shifted
+sampler never visits: the sample mean of the control is near zero rather than
+$S_0$, and subtracting it biases the estimate. A control under IS needs its mean
+to be carried by the region that is sampled. Hits and ESS do not reveal this.
+
+\subsection{An empirical failure boundary for strangles}
+If the put side is never sampled, the estimate centres on the call value $C$
+and coverage of $C+P$ is $\Phi(1.96-P/\mathrm{se})-\Phi(-1.96-P/\mathrm{se})$,
+with se the standard error for the call alone. Over $60$ strangles
+($K_{put}=35,\dots,80$, $K_{call}\in\{140,180\}$, $N=10^3,10^4,10^5$) the mean
+absolute error of this prediction is $0.006$ (maximum $0.063$) in the $48$ cells
+with $Nq<0.1$, and large otherwise ($0.23$ for $0.1\le Nq<3$, $0.68$ for
+$Nq\ge3$). The rule is a calculation for one-dimensional strangles under
+Black--Scholes and is not a universal threshold.
+
+\begin{figure}[H]\centering\fig{v_boundary.png}
+\caption{Predicted and observed coverage of one-drift IS on strangles.}
 \end{figure}
 
-\section{Efficiency comparison}
-The variance reached in a given computing time is proportional to (variance per
-sample) $\times$ (time per sample). We report the gain: that product for plain
-Monte Carlo divided by the one for each method. Times are means of nine runs on
-an Apple M1 and exclude the one-off computation of the drift. Gains vary by about $10\%$ between runs.
+\section{Reliability diagnostics}
+\begin{proposition}
+Let the $Z_i$, $i\le n$, be i.i.d.\ with law $\tilde Q$, let $B$ be a set with
+$\tilde Q(B)=q$, and let $T$ be any $\{0,1\}$-valued function of
+$(Z_i,f(Z_i)L(Z_i))_{i\le n}$. Then
+$|P(T_f=1)-P(T_{f1_{B^c}}=1)|\le 1-(1-q)^n\le nq$.
+\end{proposition}
+\begin{proof}
+On the event that no $Z_i$ lies in $B$ the two data sets coincide; its
+probability is $(1-q)^n$.
+\end{proof}
+For the strangle $nq\le2\times10^{-4}$ at $n=10^6$, so no test of the sample,
+whether on variance, hits, ESS or tails, can tell it apart from the call alone.
+An independent look elsewhere is necessary.
 
-\begin{table}[H]
-\centering
-\begin{tabular}{llrrr}
-\toprule
-Product & $K$ & control variate & IS & IS + control\\
-\midrule
-European & 100 & 6.2 & 6.4 & 11\\
-European & 200 & $1.0^*$ & $2.7\times10^3$ & $2.5\times10^3$\\
-Asian & 100 & $1.3\times10^3$ & 8.2 & $2.3\times10^3$\\
-Asian & 140 & 26 & $3.8\times10^2$ & $2.3\times10^3$\\
-Down-and-in & 100 & 0.64 & 76 & ---\\
-Down-and-in & 130 & 0.78 & $2.3\times10^3$ & ---\\
-\bottomrule
-\end{tabular}
-\caption{Efficiency gain over plain Monte Carlo. $^*$Fewer than 100 non-zero
-payoffs.}
+\paragraph{Probe agreement (first design).} Compare the estimate with an
+independent one from the mixture of $N(\theta,I)$, $N(-\theta,I)$, $N(0,I)$ and
+flag if they differ by more than three combined standard errors. It detects the
+strangle in $0.8\%$, $52\%$ and $100\%$ of runs at $N=10^3,10^4,10^5$, with mean
+false-alarm rates of $2.5\%$, $1.5\%$, $0.6\%$ (worst case $15\%$). It does not
+meet the aim at moderate $N$: it compares two noisy totals.
+
+\paragraph{Support test (revised).} Using the same probe, estimate the share of
+the price carried by points that $n$ samples of the tested law essentially never
+reach (squared distance to the drift beyond the $1-1/n$ chi-square quantile).
+Flag if that share, less three standard errors, exceeds $0.5$ standard errors of
+the tested estimate, the bias at which coverage drops to about $93\%$. It was
+designed after seeing the first results, so Table~\ref{tab:rev} separates the
+original cases from held-out ones. Its cost is one extra probe of size $n$.
+
+\begin{table}[H]\centering\tab{diagnostic_revised.tex}
+\caption{Support test, 500 repetitions per case. Failing: Wilson upper bound of
+coverage below $93\%$; numbers of cases in parentheses.}\label{tab:rev}
 \end{table}
 
-The controls are $S_T$ for the European call, the geometric Asian call for the
-Asian, and the vanilla call for the barrier. The last one does not pay for its
-own cost. We did not combine it with importance sampling, since it lives on
-paths that the adaptive drift avoids.
+It detects failing strangles reliably without false alarms in the tested cases.
+It does \emph{not} detect the barrier drifts that fail through heavy weights,
+and only partly the two-asset example $(S^1_T-K)^++(S^2_T-K)^+$, whose missed
+region is within reach of the sampler but rarely hit. It also depends on the
+probe reaching the missing region. It is a test for one failure mode, not a
+certificate. Bridge sampling was not used: it needs samples from the
+zero-variance density, whose modes are exactly what is unknown.
+\begin{figure}[H]\centering\fig{v_diagnostic.png}
+\caption{First design (probe agreement) case by case.}\end{figure}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{../figures/phase5_efficiency.png}
-\caption{Efficiency gain by product and strike.}
-\end{figure}
+\section{Heston: variance is not bias}
+Parameters: $v_0=\theta=0.04$, $\kappa=2$, $\xi=0.5$, correlation $-0.7$;
+full-truncation Euler. The Fourier benchmark was checked against a second
+inversion formula (agreement to $10^{-8}$). Conditional Monte Carlo with IS on
+the variance noise is used; $N=8\cdot10^6$ per price.
 
-\section{Extension: Heston}
-We take $v_0=\theta=0.04$, $\kappa=2$, $\xi=0.5$, correlation $-0.7$, and a
-full-truncation Euler scheme with $50$ steps (the Feller condition fails). The
-drift maximises the log-payoff minus the Gaussian energy of both noises. We also
-use conditional Monte Carlo: given the variance path, $S_T$ is lognormal, so the
-price has a Black--Scholes form, and a drift can be applied to the variance
-noise alone.
-
-\begin{table}[H]
-\centering
-\begin{tabular}{rrrrr}
-\toprule
-$K$ & plain & IS & conditional & conditional + IS\\
-\midrule
-100 & 1.08 & 0.65 & 0.55 & 0.33\\
-130 & 5.28 & 1.87 & 0.62 & 0.43\\
-160 & 42.6 & 3.79 & 1.39 & 0.72\\
-\bottomrule
-\end{tabular}
-\caption{Heston, $\rho=$ standard deviation over price for one sample.}
+\begin{figure}[H]\centering\fig{v_heston_bias.png}
+\caption{Left: Euler bias. Right: coverage with respect to the Fourier price and
+to the discretised model.}\end{figure}
+\begin{table}[H]\centering\scriptsize\tab{heston.tex}
+\caption{Heston results.}\end{table}
+\begin{table}[H]\centering\tab{heston_order.tex}
+\caption{Fitted order of $|\text{bias}|$ against the number of steps.}
 \end{table}
 
-Importance sampling still helps, but much less than under Black--Scholes, and
-conditioning does better. Times were not measured. The main lesson is about
-bias: against the Fourier price, the Euler scheme with $50$ steps is off by
-$1.3\%$ at $K=130$ and $3.9\%$ at $K=160$, far more than the Monte Carlo error
-of the reduced-variance estimators. The bias roughly halves when the number of
-steps doubles. No optimality is claimed for these drifts.
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{../figures/phase6_heston.png}
-\caption{Heston: relative error and coverage with respect to the discretised
-model.}
-\end{figure}
+The bias falls from $3.9\%$ to $0.4\%$ at $K=160$ between $50$ and $400$ steps.
+The earlier statement that it halves with each doubling is only approximate: the
+fitted orders are $1.29$ and $1.10$, and both intervals exclude $1$. With $50$
+steps the interval covers the discretised price $94$--$95\%$ of the time and the
+Fourier price $13\%$ ($K=130$) and $0\%$ ($K=160$). The noisier plain estimator
+appears to cover better only because its error hides the bias. Since the
+discretised simulation converges to an independently checked Fourier price, the
+gap is attributed to the Euler scheme.
 
 \section{Conclusions and limitations}
-Importance sampling with a large-deviations drift is most useful exactly where
-plain Monte Carlo and control variates fail. Near the money a good control
-variate is better, and the two combine well. It stops working when the sampling
-measure misses a region that matters. In that case the sample variance, the
-confidence interval and the number of hits can all look healthy, so none of them
-is a sufficient diagnostic.
-
-Limitations:
+IS with a large-deviations drift gives large gains where plain MC and controls
+fail; near or in the money a good control variate is often better, and the two
+usually combine well. Low estimated variance is not evidence of reliability.
 \begin{itemize}
-\item Optimality statements are asymptotic (small noise, or $K\to\infty$ for the
-European call) and say nothing sharp at a fixed strike.
-\item For the Asian call the optimality condition is checked numerically on a
-grid; for the barrier there is no optimality result at all.
-\item The constant drift used for comparison is the large-deviations one, not
-the variance-minimising one.
-\item One parameter set per model; one underlying.
-\item Sample values of $\rho$ are unreliable under heavy-tailed weights.
-\item Timings depend on the implementation and the machine.
+\item Finite samples: intervals are asymptotic; hit and ESS screens are
+necessary at best.
+\item Heavy-tailed weights break coverage (barrier drifts) and are not detected
+by our diagnostics.
+\item Parameter dependence: the grid covers European and Asian calls under
+Black--Scholes only; barrier and strangle results use one parameter set.
+\item Discretisation bias (Heston) is not removed by variance reduction.
+\item No general optimality guarantee: statements are asymptotic or numerical.
+\item Some choices were revised after seeing results (barrier drifts, coverage
+clause for gains, support test); each is identified in the text.
+\item Timings depend on the implementation and machine.
 \end{itemize}
 
-% TODO: verify every reference (details quoted from memory).
 \begin{thebibliography}{9}
 \bibitem{g} P.~Glasserman, \emph{Monte Carlo Methods in Financial Engineering},
-Springer, 2004.
-\bibitem{ghs} P.~Glasserman, P.~Heidelberger and P.~Shahabuddin,
-Asymptotically optimal importance sampling and stratification for pricing
-path-dependent options, \emph{Mathematical Finance} 9 (1999).
-\bibitem{gr} P.~Guasoni and S.~Robertson, Optimal importance sampling with
-explicit formulas in continuous time, \emph{Finance and Stochastics} 12 (2008).
-\bibitem{bgk} M.~Broadie, P.~Glasserman and S.~Kou, A continuity correction for
-discrete barrier options, \emph{Mathematical Finance} 7 (1997).
+Springer, 2004. Section 4.6.
+\bibitem{ghs} P.~Glasserman, P.~Heidelberger, P.~Shahabuddin, Asymptotically
+optimal importance sampling and stratification for pricing path-dependent
+options, \emph{Mathematical Finance} 9(2) (1999) 117--152. Cited as restated in
+\cite{g}; article not consulted.
+\bibitem{gr} P.~Guasoni, S.~Robertson, Optimal importance sampling with explicit
+formulas in continuous time, \emph{Finance and Stochastics} 12(1) (2008) 1--19.
+Theorem hypotheses not checked against the article.
+\bibitem{bgk} M.~Broadie, P.~Glasserman, S.~Kou, A continuity correction for
+discrete barrier options, \emph{Mathematical Finance} 7(4) (1997) 325--349.
+Formula as restated by S.~Howison and M.~Steinberg (2005).
 \end{thebibliography}
+
+\appendix
+\section{Full tables and figures}
+{\tiny
+\begin{landscape}
+\begin{center}\input{tables/efficiency.tex}\end{center}
+\end{landscape}
+\begin{center}
+\begin{minipage}{\textwidth}\centering\tab{coverage.tex}
+\captionof{table}{Coverage, $N=10^4$, $5000$ repetitions.}\label{tab:cov}
+\end{minipage}
+\end{center}}
+\begin{figure}[H]\centering\fig{v_heat_gain_asian.png}\\
+\fig{v_heat_coverage_asian.png}\caption{Asian call.}\end{figure}
+\begin{figure}[H]\centering\fig{v_heat_class_european.png}\\
+\fig{v_heat_class_asian.png}\caption{Hit classification.}\end{figure}
 \end{document}
