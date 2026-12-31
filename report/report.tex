@@ -1,0 +1,320 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,graphicx,booktabs,float}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Var}{\operatorname{Var}}
+\title{Rare-event simulation via change of measure}
+\author{Pedro Antón Pérez Jalda}
+\date{January 2027}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study how much importance sampling, with a drift chosen by large deviations,
+improves the Monte Carlo pricing of far out-of-the-money options under
+Black--Scholes, and when it fails. For European and arithmetic Asian calls the
+gain grows from about one order of magnitude at the money to four or five far
+out of the money. The method fails, sometimes silently, when the drift does not
+reach every region that contributes to the price: a two-sided payoff, or a
+barrier whose hitting time is random.
+\end{abstract}
+
+\section{Setting}
+Under the risk-neutral measure $Q$,
+$S_t=S_0\exp\{(r-\sigma^2/2)t+\sigma W_t\}$, with $S_0=100$, $r=0.05$,
+$\sigma=0.2$, $T=1$. These values were fixed before running any experiment. For
+a discounted payoff $X\ge0$ with price $C=\E X$, the sample mean of $N$ copies
+has relative standard error $\rho/\sqrt N$, where
+$\rho=\sqrt{\Var X}/C$ is the quantity we track. All intervals are normal 95\%
+intervals; coverage is measured by repeating the estimation and counting how
+often the interval contains the true price (Wilson interval for the
+proportion).
+
+\section{Plain Monte Carlo}
+Write $s=\sigma\sqrt T$, $Z\sim N(0,1)$,
+$d_2=[\log(S_0/K)+(r-\sigma^2/2)T]/s$ and $d_1=d_2+s$. For the European call,
+\[
+\E X^2=S_0^2e^{\sigma^2T}\Phi(d_1+s)-2Ke^{-rT}S_0\Phi(d_1)
+  +K^2e^{-2rT}\Phi(d_2).
+\]
+Setting $a=-d_2$, substituting $Z=a+y$ and applying Laplace's method gives
+\[
+\rho\sim\sqrt{2a/\varphi(a)}\qquad(K\to\infty),
+\]
+so the number of paths needed for a given relative accuracy grows like
+$a\,e^{a^2/2}$, faster than any power of $K$.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rrrr}
+\toprule
+$K$ & $\rho$ & paths for $\pm1\%$ & coverage at $N=10^4$\\
+\midrule
+100 & 1.41 & $7.6\times10^4$ & 95.2\%\\
+160 & 11.8 & $5.3\times10^6$ & 94.0\%\\
+200 & 65.9 & $1.7\times10^8$ & 79.7\%\\
+250 & 654 & $1.6\times10^{10}$ & 4.4\%\\
+\bottomrule
+\end{tabular}
+\caption{Plain Monte Carlo, European call.}
+\end{table}
+
+The second failure is as important as the cost. Far from the money the normal
+approximation behind the interval breaks down: with no non-zero payoff the
+estimate is $0$ with interval $[0,0]$. The estimator is still unbiased, but
+nothing in the output of a single run says that it is wrong.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../figures/phase1_plain_mc.png}
+\caption{Relative error (left) and coverage (right) of plain Monte Carlo.}
+\end{figure}
+
+\section{Change of measure with a constant drift}
+For $h\in\mathbb R$ let $dQ_h/dQ=\exp(hW_T-h^2T/2)$. By Girsanov's theorem
+$W_t-ht$ is a $Q_h$-Brownian motion. With $\theta=h\sqrt T$ this means sampling
+$Z\sim N(\theta,1)$ and averaging $X(Z)L(Z)$, where
+$L(z)=e^{-\theta z+\theta^2/2}$ is the ratio of the two Gaussian densities.
+Unbiasedness is immediate, and the second moment is
+\[
+M(\theta)=\E\big[X(Z)^2e^{-\theta Z+\theta^2/2}\big]
+         =e^{\theta^2}\,\E\big[X(Z-\theta)^2\big],
+\]
+which is available in closed form and strictly convex in $\theta$.
+
+A density proportional to $X(z)\varphi(z)$ would give zero variance, but its
+normalising constant is the unknown price. We imitate it by placing the mean of
+the sampling Gaussian at its mode,
+$\theta_{LD}=\arg\max\{\log(S_T(z)-K)-z^2/2\}$. Since $M(\theta)\ge C^2$ for
+every $\theta$, and the Laplace exponent of $M(\theta_{LD})$ equals that of
+$C^2$ by concavity of $\log(S_T(z)-K)$, this drift is optimal on the
+exponential scale. More precisely,
+\[
+M(\theta_{LD})/C^2\sim\sqrt{2\pi}\,a/4,
+\]
+so the estimator is logarithmically efficient, but its relative error is not
+bounded: it grows like $\sqrt a$.
+
+Numerically $\theta_{LD}$ is close to the minimiser of $M$, and $\rho$ stays
+between $0.48$ and $1.47$ for $100\le K\le250$ (against $1.4$ to $654$), with
+nominal coverage. Choosing the drift matters: at $K=200$, doubling
+$\theta_{LD}$ keeps the estimator unbiased but gives $\rho=37$ and $86\%$
+coverage. Note also that $\Var L=e^{\theta^2}-1\approx4\times10^5$ at $K=200$.
+This does no harm, because the large weights sit where the payoff vanishes; on
+$\{X>0\}$ the weights are small and smooth.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../figures/phase2_constant_drift.png}
+\caption{Relative error per sample (left) and effect of the drift (right).}
+\end{figure}
+
+\section{Time-dependent drift}
+Let $F\ge0$ be a path functional, $G=\log F$, and $h$ an element of the
+Cameron--Martin space. By Schilder's theorem and Varadhan's lemma, the
+small-noise exponent of the second moment under the drift $\dot h$ is
+\[
+\sup_x\Big\{2G(x)+\tfrac12\int_0^T(\dot x-\dot h)^2dt
+      -\int_0^T\dot x^2dt\Big\}.
+\]
+Following Guasoni and Robertson \cite{gr}, take
+$\hat x=\arg\max\{G(x)-\frac12\int\dot x^2\}$. If the supremum above, evaluated
+at $h=\hat x$, equals $2G(\hat x)-\int\dot{\hat x}^2$, then $\hat x$ is
+asymptotically optimal. The theorem assumes that $F$ is continuous, that $G$ has
+subquadratic growth in $\sup|x|$ and that $\dot h$ has finite variation.%
+\footnote{These hypotheses are quoted from memory and must be checked against
+the paper.} For a European call $\hat x$ is linear: the optimal drift is
+constant.
+
+For the arithmetic Asian call with $m=50$ monitoring dates and
+$A=\frac1m\sum_jS_j$, the drift on the normal increments solves
+\[
+\theta_i=\frac{\sigma\sqrt{\Delta t}}{m\,(A-K)}\sum_{j\ge i}S_j .
+\]
+It decreases in time, because an early increment moves more of the average than
+a late one. Fixing $y=A-K$, the equations can be solved forwards, which reduces
+the problem in $\mathbb R^{50}$ to one scalar equation
+\cite{ghs}. The likelihood ratio $\exp(-\theta\cdot Z+|\theta|^2/2)$ is exact in
+discrete time.
+
+Here $G$ is \emph{not} concave, so the optimality condition is not automatic.
+We check it numerically: every stationary point of the function in the supremum
+solves a similar scalar equation, and scanning its roots gives a single one,
+equal to $\hat x$, for $100\le K\le160$. This is evidence, not a proof.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../figures/phase3_time_dependent_drift.png}
+\caption{Candidate drifts (left) and relative error (right), Asian call.}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rrrr}
+\toprule
+$K$ & plain & best constant drift & time-dependent drift\\
+\midrule
+100 & 1.39 & 0.77 (95\%) & 0.49 (96\%)\\
+140 & 21.3 & 4.76 (94\%) & 1.11 (95\%)\\
+160 & 197$^*$ & 10.0 (88\%) & 1.34 (96\%)\\
+\bottomrule
+\end{tabular}
+\caption{$\rho$ (and coverage) for the Asian call. $^*$Seven non-zero samples:
+unreliable.}
+\end{table}
+
+\section{Controls, barriers and a two-sided payoff}
+\subsection{Geometric control variate}
+The geometric average is lognormal, with
+$\log G\sim N(\mu,v)$, $\mu=\log S_0+(r-\sigma^2/2)\Delta t(m+1)/2$ and
+$v=\sigma^2\Delta t(m+1)(2m+1)/(6m)$, so the call on it has a closed form. Used
+as a control, it multiplies the variance by $1-\mathrm{corr}^2$. At $K=100$ it
+gives $\rho=0.038$, far better than importance sampling alone. The correlation
+degrades out of the money, importance sampling overtakes it near $K=130$, and
+the combination of both is the best at every strike.
+
+\subsection{Down-and-in call}
+The barrier is $B=80$. Between grid dates $\log S$ is a Brownian bridge, so a
+step with both ends above $B$ touches it with probability
+$p_i=\exp\{-2\log(S_i/B)\log(S_{i+1}/B)/(\sigma^2\Delta t)\}$. Weighting the
+payoff by $1-\prod(1-p_i)$ is unbiased for continuous monitoring. Looking only
+at the grid prices a different, cheaper contract. At $K=110$ the difference is
+$68\%$ of the price with $m=12$ and still $25\%$ with $m=200$; its theoretical
+order is $m^{-1/2}$, and the continuity correction of \cite{bgk} agrees with
+all simulated values within their intervals.
+
+The most likely way to a positive payoff goes down to $B$ and then up. We tried
+three drifts:
+\begin{enumerate}
+\item switching slope at the optimal time $\tau$: coverage $77$--$89\%$, worse
+than a constant drift, because paths that hit at other times receive huge
+weights;
+\item switching at the first grid date below $B$: paths touching between dates
+keep being pushed down, and a region carrying most of the price can go
+unsampled while the sample $\rho$ looks small;
+\item switching at the first touch, sampled from $p_i$: the drift is adapted,
+so the estimator remains unbiased; $\rho$ lies between $1.2$ and $2.2$ and
+coverage is nominal.
+\end{enumerate}
+Variants 2 and 3 were designed after seeing variant 1 fail. The payoff is
+discontinuous and we claim no optimality for any of them.
+
+\subsection{Where a single drift fails: the strangle}
+For a put struck at $55$ plus a call struck at $180$, the put is $7\%$ of the
+price. A drift towards the call side essentially never samples the put side.
+The estimate settles on the wrong value with a narrow interval: \emph{coverage
+is $0$ out of $1000$}. The sample value of $\rho$ is $1.1$; the true one, by
+quadrature, is $2.6\times10^4$. An equal-weight mixture of one drift for each
+side restores $\rho=1.7$ and $95\%$ coverage.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../figures/phase4_asian_barrier.png}
+\caption{Asian call, down-and-in call and discrete monitoring bias.}
+\end{figure}
+
+\section{Efficiency comparison}
+The variance reached in a given computing time is proportional to (variance per
+sample) $\times$ (time per sample). We report the gain: that product for plain
+Monte Carlo divided by the one for each method. Times are means of nine runs on
+an Apple M1 and exclude the one-off computation of the drift. Gains vary by about $10\%$ between runs.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llrrr}
+\toprule
+Product & $K$ & control variate & IS & IS + control\\
+\midrule
+European & 100 & 6.2 & 6.4 & 11\\
+European & 200 & $1.0^*$ & $2.7\times10^3$ & $2.5\times10^3$\\
+Asian & 100 & $1.3\times10^3$ & 8.2 & $2.3\times10^3$\\
+Asian & 140 & 26 & $3.8\times10^2$ & $2.3\times10^3$\\
+Down-and-in & 100 & 0.64 & 76 & ---\\
+Down-and-in & 130 & 0.78 & $2.3\times10^3$ & ---\\
+\bottomrule
+\end{tabular}
+\caption{Efficiency gain over plain Monte Carlo. $^*$Fewer than 100 non-zero
+payoffs.}
+\end{table}
+
+The controls are $S_T$ for the European call, the geometric Asian call for the
+Asian, and the vanilla call for the barrier. The last one does not pay for its
+own cost. We did not combine it with importance sampling, since it lives on
+paths that the adaptive drift avoids.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../figures/phase5_efficiency.png}
+\caption{Efficiency gain by product and strike.}
+\end{figure}
+
+\section{Extension: Heston}
+We take $v_0=\theta=0.04$, $\kappa=2$, $\xi=0.5$, correlation $-0.7$, and a
+full-truncation Euler scheme with $50$ steps (the Feller condition fails). The
+drift maximises the log-payoff minus the Gaussian energy of both noises. We also
+use conditional Monte Carlo: given the variance path, $S_T$ is lognormal, so the
+price has a Black--Scholes form, and a drift can be applied to the variance
+noise alone.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rrrrr}
+\toprule
+$K$ & plain & IS & conditional & conditional + IS\\
+\midrule
+100 & 1.08 & 0.65 & 0.55 & 0.33\\
+130 & 5.28 & 1.87 & 0.62 & 0.43\\
+160 & 42.6 & 3.79 & 1.39 & 0.72\\
+\bottomrule
+\end{tabular}
+\caption{Heston, $\rho=$ standard deviation over price for one sample.}
+\end{table}
+
+Importance sampling still helps, but much less than under Black--Scholes, and
+conditioning does better. Times were not measured. The main lesson is about
+bias: against the Fourier price, the Euler scheme with $50$ steps is off by
+$1.3\%$ at $K=130$ and $3.9\%$ at $K=160$, far more than the Monte Carlo error
+of the reduced-variance estimators. The bias roughly halves when the number of
+steps doubles. No optimality is claimed for these drifts.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../figures/phase6_heston.png}
+\caption{Heston: relative error and coverage with respect to the discretised
+model.}
+\end{figure}
+
+\section{Conclusions and limitations}
+Importance sampling with a large-deviations drift is most useful exactly where
+plain Monte Carlo and control variates fail. Near the money a good control
+variate is better, and the two combine well. It stops working when the sampling
+measure misses a region that matters. In that case the sample variance, the
+confidence interval and the number of hits can all look healthy, so none of them
+is a sufficient diagnostic.
+
+Limitations:
+\begin{itemize}
+\item Optimality statements are asymptotic (small noise, or $K\to\infty$ for the
+European call) and say nothing sharp at a fixed strike.
+\item For the Asian call the optimality condition is checked numerically on a
+grid; for the barrier there is no optimality result at all.
+\item The constant drift used for comparison is the large-deviations one, not
+the variance-minimising one.
+\item One parameter set per model; one underlying.
+\item Sample values of $\rho$ are unreliable under heavy-tailed weights.
+\item Timings depend on the implementation and the machine.
+\end{itemize}
+
+% TODO: verify every reference (details quoted from memory).
+\begin{thebibliography}{9}
+\bibitem{g} P.~Glasserman, \emph{Monte Carlo Methods in Financial Engineering},
+Springer, 2004.
+\bibitem{ghs} P.~Glasserman, P.~Heidelberger and P.~Shahabuddin,
+Asymptotically optimal importance sampling and stratification for pricing
+path-dependent options, \emph{Mathematical Finance} 9 (1999).
+\bibitem{gr} P.~Guasoni and S.~Robertson, Optimal importance sampling with
+explicit formulas in continuous time, \emph{Finance and Stochastics} 12 (2008).
+\bibitem{bgk} M.~Broadie, P.~Glasserman and S.~Kou, A continuity correction for
+discrete barrier options, \emph{Mathematical Finance} 7 (1997).
+\end{thebibliography}
+\end{document}
